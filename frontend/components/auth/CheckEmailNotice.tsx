@@ -9,8 +9,8 @@ import { FormError, FormNotice } from "./FormError";
 
 /**
  * Shown after sign-up: the account can't be used until the person opens the
- * link we emailed. Offers a "send it again" for the case where it never
- * arrived (the server rate-limits it, so spamming the button is harmless).
+ * link we emailed. Offers a way to request another link if the first one
+ * never arrived. Repeated requests may be rate-limited by the server.
  */
 export function CheckEmailNotice({ email }: { email: string }) {
   const [busy, setBusy] = useState(false);
