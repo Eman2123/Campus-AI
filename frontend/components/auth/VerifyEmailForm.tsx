@@ -12,20 +12,36 @@ type State = { status: "working" } | { status: "done" } | { status: "failed"; me
 
 /**
  * The page the emailed link opens. It confirms the address on arrival (the
- * token is single-use, so it runs exactly once even though React strict mode
+ * token is single-use, so it runs once per token even though React strict mode
  * mounts effects twice in development), then points at sign-in.
  */
 export function VerifyEmailForm() {
   const token = useSearchParams().get("token");
   const [state, setState] = useState<State>(token ? { status: "working" } : { status: "failed", message: "" });
-  const started = useRef(false);
+  const startedToken = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!token || started.current) return;
-    started.current = true;
+    if (!token) {
+      startedToken.current = null;
+      setState({ status: "failed", message: "" });
+      return;
+    }
+
+    // Remember the token rather than a boolean: a newly supplied token must
+    // trigger a fresh verification, while Strict Mode's repeated effect does not.
+    if (startedToken.current === token) return;
+    startedToken.current = token;
+    setState({ status: "working" });
+
     verifyEmail(token)
-      .then(() => setState({ status: "done" }))
-      .catch((err) => setState({ status: "failed", message: friendlyError(err) }));
+      .then(() => {
+        if (startedToken.current === token) setState({ status: "done" });
+      })
+      .catch((err) => {
+        if (startedToken.current === token) {
+          setState({ status: "failed", message: friendlyError(err) });
+        }
+      });
   }, [token]);
 
   if (state.status === "working") {

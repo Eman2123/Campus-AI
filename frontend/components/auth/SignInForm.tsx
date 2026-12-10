@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 
 import { PixelButton, PixelCheckbox, PixelInput } from "@/components/pixel";
 import { friendlyError } from "@/lib/api";
@@ -25,11 +25,16 @@ export function SignInForm() {
   useEffect(() => setRemember(getRememberDefault()), []); // Settings -> "Keep me signed in"
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // A ref closes the gap before React applies a state update, so rapid events
+  // cannot start sign-in and resend requests concurrently.
+  const actionInFlight = useRef(false);
   // The password was right but the address was never confirmed: offer a new link.
   const [unverified, setUnverified] = useState(false);
   const [resendState, setResendState] = useState<"idle" | "sending" | "sent">("idle");
 
   async function run(action: () => Promise<unknown>) {
+    if (actionInFlight.current) return;
+    actionInFlight.current = true;
     setError(null);
     setUnverified(false);
     setResendState("idle");
@@ -41,17 +46,23 @@ export function SignInForm() {
       setUnverified(isEmailNotVerified(err));
       setError(friendlyError(err));
       setBusy(false);
+      actionInFlight.current = false;
     }
   }
 
   async function resend() {
+    if (actionInFlight.current) return;
+    actionInFlight.current = true;
     setResendState("sending");
+    setError(null);
     try {
       await resendVerification(email.trim());
       setResendState("sent");
     } catch (err) {
       setError(friendlyError(err));
       setResendState("idle");
+    } finally {
+      actionInFlight.current = false;
     }
   }
 
@@ -59,6 +70,8 @@ export function SignInForm() {
     e.preventDefault();
     void run(() => signIn(email.trim(), password, remember));
   }
+
+  const anotherActionInFlight = busy || resendState === "sending";
 
   return (
     <form onSubmit={onSubmit} className="flex flex-col gap-5" noValidate>
@@ -74,7 +87,7 @@ export function SignInForm() {
             <button
               type="button"
               onClick={() => void resend()}
-              disabled={resendState === "sending"}
+              disabled={anotherActionInFlight}
               className="pixel-focus self-start font-sans text-sm font-semibold underline underline-offset-2"
             >
               {resendState === "sending" ? "Sending…" : "Send the confirmation link again"}
@@ -105,7 +118,7 @@ export function SignInForm() {
       <PixelCheckbox checked={remember} onChange={(e) => setRemember(e.target.checked)}>
         Keep me signed in for 30 days
       </PixelCheckbox>
-      <PixelButton type="submit" size="lg" disabled={busy || !email.trim() || !password} className="w-full">
+      <PixelButton type="submit" size="lg" disabled={anotherActionInFlight || !email.trim() || !password} className="w-full">
         {busy ? "Signing in…" : "Sign in"}
       </PixelButton>
       <GoogleButton text="signin_with" onCredential={(c) => void run(() => signInWithGoogle(c, true))} />
